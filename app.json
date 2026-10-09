@@ -18,6 +18,7 @@
     },
     "android": {
       "package": "ae.smartcare.caregiver",
+      "googleServicesFile": "./google-services.json",
       "softwareKeyboardLayoutMode": "resize",
       "permissions": [
         "ACCESS_COARSE_LOCATION",

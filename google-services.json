@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "529693515537",
+    "project_id": "smartcareapp-509ac",
+    "storage_bucket": "smartcareapp-509ac.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:529693515537:android:304d40ed0c705588bf36b0",
+        "android_client_info": {
+          "package_name": "ae.smartcare.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBpK-2uRPr-PrRhhbgOW7rZHWsrTlM_jS8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:529693515537:android:96f129670e50ff34bf36b0",
+        "android_client_info": {
+          "package_name": "ae.smartcare.caregiver"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBpK-2uRPr-PrRhhbgOW7rZHWsrTlM_jS8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
