@@ -39,6 +39,11 @@
  * routed road shape/ETA the patient side computes (migration 037) is picked
  * up by re-reading the queue every 30s while en route, and shown only when
  * it's fresh.
+ *
+ * One visit at a time: while another of the caregiver's visits is en route
+ * or in progress, a matched visit can't be started — the screen says which
+ * visit is in process and offers to open it instead, and the check runs
+ * again at the moment "Start heading out" is tapped.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, ScrollView, TextInput, Linking } from 'react-native';
@@ -46,7 +51,7 @@ import * as Location from 'expo-location';
 import { Card, PrimaryButton, OutlineButton, InlineButton, Screen, ScreenHeader, Note, Avatar, Tag } from '../../components/ui';
 import { Pulse } from '../../components/motion';
 import { Icon } from '../../components/Icon';
-import { updateHomeCareVisitStatus, cancelHomeCareVisit, fetchPatientInfo, fetchHomeCareServices, fetchMyCaregiverQueue, visitDestination, HomeCareService, HomeCareVisit, PatientInfo, PAYMENT_STATUS_LABEL } from '../../state/homecare';
+import { updateHomeCareVisitStatus, cancelHomeCareVisit, fetchPatientInfo, fetchHomeCareServices, fetchMyCaregiverQueue, findOtherInProcessVisit, visitDestination, HomeCareService, HomeCareVisit, PatientInfo, PAYMENT_STATUS_LABEL } from '../../state/homecare';
 import { openVisitLocationBroadcaster } from '../../lib/visitLocation';
 import { loadNotesDraft, saveNotesDraft, clearNotesDraft } from '../../lib/visitNotesDraft';
 import { formatDistanceEta, haversineKm } from '../../lib/eta';
@@ -125,6 +130,7 @@ export default function VisitDetailScreen({ navigation, route }: ScreenProps<'Vi
   const [myPosition, setMyPosition] = useState<{ latitude: number; longitude: number } | null>(null);
   const [draftRestored, setDraftRestored] = useState(false);
   const [pastVitals, setPastVitals] = useState<VisitVitals[]>([]);
+  const [otherInProcess, setOtherInProcess] = useState<HomeCareVisit | null>(null);
   const typedRef = useRef(false);
   const broadcasterRef = useRef<ReturnType<typeof openVisitLocationBroadcaster> | null>(null);
   const watchRef = useRef<Location.LocationSubscription | null>(null);
@@ -181,6 +187,25 @@ export default function VisitDetailScreen({ navigation, route }: ScreenProps<'Vi
     if (visit.status !== 'completed') return;
     fetchVisitVitals(visit.id).then(setPastVitals);
   }, [visit.status, visit.id]);
+
+  useEffect(() => {
+    if (visit.status !== 'matched') {
+      setOtherInProcess(null);
+      return;
+    }
+    let cancelled = false;
+    findOtherInProcessVisit(visit.id).then((other) => {
+      if (!cancelled) setOtherInProcess(other);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [visit.status, visit.id]);
+
+  const openOtherVisit = (other: HomeCareVisit) => {
+    tapHaptic();
+    navigation.replace('VisitDetail', { visit: other });
+  };
 
   const onNotesChange = (text: string) => {
     typedRef.current = true;
@@ -282,6 +307,21 @@ export default function VisitDetailScreen({ navigation, route }: ScreenProps<'Vi
     if (!step) return;
     tapHaptic();
     setBusy(true);
+    if (step.next === 'en_route') {
+      // Fresh check at the moment of starting — the screen's own copy may be
+      // stale (another visit started on a second device, say).
+      const other = await findOtherInProcessVisit(visit.id);
+      if (other) {
+        setBusy(false);
+        setOtherInProcess(other);
+        warningHaptic();
+        showAlert('You already have a visit in progress', `Complete or cancel your visit at ${other.address} before starting this one.`, [
+          { text: 'OK', style: 'cancel' },
+          { text: 'Open current visit', onPress: () => openOtherVisit(other) },
+        ]);
+        return;
+      }
+    }
     const { visit: updated, error } = await updateHomeCareVisitStatus(visit.id, step.next, visit.notes);
     setBusy(false);
     if (error || !updated) {
@@ -509,7 +549,16 @@ export default function VisitDetailScreen({ navigation, route }: ScreenProps<'Vi
       </ScrollView>
 
       <View style={{ paddingHorizontal: 22, paddingBottom: 24, gap: 10 }}>
-        {!!step && <PrimaryButton label={step.label} onPress={onAdvance} loading={busy} height={52} fontSize={15} />}
+        {visit.status === 'matched' && otherInProcess ? (
+          <>
+            <Note tone="warning" icon="alertTriangle">
+              {`You have a visit in progress at ${otherInProcess.address}. Complete or cancel it before starting this one.`}
+            </Note>
+            <PrimaryButton label="Go to current visit" onPress={() => openOtherVisit(otherInProcess)} height={52} fontSize={15} />
+          </>
+        ) : (
+          !!step && <PrimaryButton label={step.label} onPress={onAdvance} loading={busy} height={52} fontSize={15} />
+        )}
         {(visit.status === 'matched' || visit.status === 'en_route') && (
           <OutlineButton label="Cancel visit" onPress={onCancel} height={46} fontSize={13} color={colors.dangerDark} borderColor={colors.dangerBorder} />
         )}

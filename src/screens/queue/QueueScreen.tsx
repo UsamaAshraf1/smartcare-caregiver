@@ -21,7 +21,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Card, InlineButton, Screen, ScreenHeader, Tag, Toggle } from '../../components/ui';
 import { FadeInUp, Pulse } from '../../components/motion';
 import { useProfile, CAREGIVER_TYPE_LABEL } from '../../state/profile';
-import { fetchMyCaregiverQueue, fetchHomeCareServices, HomeCareService, HomeCareVisit, PAYMENT_STATUS_LABEL } from '../../state/homecare';
+import { fetchMyCaregiverQueue, fetchHomeCareServices, isInProcess, HomeCareService, HomeCareVisit, PAYMENT_STATUS_LABEL } from '../../state/homecare';
 import { showAlert } from '../../components/AppAlert';
 import { tapHaptic, warningHaptic } from '../../lib/haptics';
 import { colors, t } from '../../theme';
@@ -35,10 +35,25 @@ const STATUS_LABEL: Record<string, string> = {
   in_progress: 'In progress',
 };
 
-function VisitCard({ visit, service, delay, onPress }: { visit: HomeCareVisit; service?: HomeCareService; delay: number; onPress: () => void }) {
+function VisitCard({
+  visit,
+  service,
+  delay,
+  waiting,
+  onPress,
+}: {
+  visit: HomeCareVisit;
+  service?: HomeCareService;
+  delay: number;
+  /** Another visit is in process, so this one can't be started yet. */
+  waiting: boolean;
+  onPress: () => void;
+}) {
+  const current = isInProcess(visit);
   return (
     <FadeInUp delay={delay}>
-      <Card style={{ gap: 10 }}>
+      <Card style={{ gap: 10, ...(current ? { borderWidth: 1.5, borderColor: colors.primary } : null) }}>
+        {current && <Text style={t(11, 800, colors.primary)}>CURRENT VISIT</Text>}
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
           <View style={{ flex: 1, gap: 2 }}>
             {!!service && <Text style={t(11.5, 800, colors.primary)}>{`${service.name} · ${service.duration_minutes} min`}</Text>}
@@ -55,7 +70,13 @@ function VisitCard({ visit, service, delay, onPress }: { visit: HomeCareVisit; s
             {PAYMENT_STATUS_LABEL[visit.payment_status]}
           </Text>
         )}
-        <InlineButton label={STATUS_LABEL[visit.status] ?? 'Open'} onPress={onPress} variant="outline" height={42} fontSize={13} />
+        <InlineButton
+          label={waiting ? 'Finish your current visit first' : STATUS_LABEL[visit.status] ?? 'Open'}
+          onPress={onPress}
+          variant={current ? 'solid' : 'outline'}
+          height={42}
+          fontSize={13}
+        />
       </Card>
     </FadeInUp>
   );
@@ -99,6 +120,7 @@ export default function QueueScreen({ navigation }: Props) {
     }
   };
 
+  const hasCurrent = mine.some(isInProcess);
   const typeLabel = profile?.caregiver_type ? CAREGIVER_TYPE_LABEL[profile.caregiver_type] : null;
   const onDuty = !!profile?.caregiver_active;
 
@@ -139,8 +161,17 @@ export default function QueueScreen({ navigation }: Props) {
         {mine.length === 0 ? (
           <Text style={t(12.5, 400, colors.textFaint)}>No visits assigned yet. New ones you're matched to will show up here.</Text>
         ) : (
-          mine.map((visit, i) => (
-            <VisitCard key={visit.id} visit={visit} service={services[visit.service_id]} delay={i * 40} onPress={() => navigation.navigate('VisitDetail', { visit })} />
+          // The visit in process (at most one — see isInProcess) is pinned on
+          // top; the rest keep the queue's scheduled-time order.
+          [...mine.filter(isInProcess), ...mine.filter((v) => !isInProcess(v))].map((visit, i) => (
+            <VisitCard
+              key={visit.id}
+              visit={visit}
+              service={services[visit.service_id]}
+              delay={i * 40}
+              waiting={hasCurrent && !isInProcess(visit)}
+              onPress={() => navigation.navigate('VisitDetail', { visit })}
+            />
           ))
         )}
       </ScrollView>

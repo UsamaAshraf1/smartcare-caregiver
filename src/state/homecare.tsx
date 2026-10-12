@@ -150,6 +150,28 @@ export async function fetchMyCaregiverQueue(): Promise<HomeCareVisit[]> {
 }
 
 /**
+ * A caregiver handles one visit at a time: a visit is "in process" from
+ * "Start heading out" (en_route) until it's completed or cancelled. Only
+ * one of their visits may be in process at once — the UI enforces it here,
+ * and the server should too (update_home_care_visit_status), since two
+ * devices or a stale screen could otherwise both start one.
+ */
+export function isInProcess(visit: Pick<HomeCareVisit, 'status'>): boolean {
+  return visit.status === 'en_route' || visit.status === 'in_progress';
+}
+
+/**
+ * The caregiver's other in-process visit, if any — read fresh from the
+ * queue rather than from whatever list a screen already has, because it's
+ * used as a check right before starting a visit. Null when the queue can't
+ * be read; the server-side rule is the real guarantee.
+ */
+export async function findOtherInProcessVisit(visitId: string): Promise<HomeCareVisit | null> {
+  const queue = await fetchMyCaregiverQueue();
+  return queue.find((v) => v.id !== visitId && isInProcess(v)) ?? null;
+}
+
+/**
  * This caregiver's finished visits (completed or cancelled), newest first —
  * the Past visits screen. There's no RPC for this: `my_caregiver_queue()`
  * deliberately stops at active visits, so this reads the table directly,

@@ -160,6 +160,24 @@ but the app wasn't using it yet:
   doesn't copy the email onto `profiles.email`, so it falls back to the
   sign-in email.
 
+## One visit in process at a time — 2026-10-12
+
+A caregiver can have at most one visit **in process** (en route or in
+progress) at once:
+
+- **Queue** — the visit in process is pinned on top as "Current visit";
+  every other visit's button reads "Finish your current visit first".
+- **Visit screen** — a matched visit opened while another is in process
+  shows which one and a "Go to current visit" button instead of "Start
+  heading out". The check runs again, fresh from the server, at the moment
+  "Start heading out" is tapped.
+- **Server** — the UI check alone can't stop two devices or two racing taps,
+  so the real rule is a backend migration (`038_one_visit_in_process.sql`,
+  for the infra repo): `update_home_care_visit_status` refuses a second
+  start with a readable message, and a partial unique index makes a second
+  in-process visit impossible even for concurrent calls. Until it's applied,
+  the app-side check is the only guard.
+
 ## Directions: map, ETA and navigation — 2026-09-30
 
 Built on the patient-side backend work (infra migrations 036 and 037):
