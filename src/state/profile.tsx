@@ -27,13 +27,13 @@ export type CaregiverProfile = {
   caregiver_active: boolean;
   caregiver_credentials: string | null;
   caregiver_vehicle: string | null;
-  /** Read-only here — email is the sign-in identity, and both are set when the admin provisions the account. */
+  /** `phone` is editable on the Edit Profile screen; `email` is read-only here — it's the sign-in identity, set when the admin provisions the account. */
   phone: string | null;
   email: string | null;
 };
 
 /** The subset of the profile a caregiver can edit themselves in this app. */
-export type ProfileEditableFields = Partial<Pick<CaregiverProfile, 'first_name' | 'last_name' | 'caregiver_credentials' | 'caregiver_vehicle'>>;
+export type ProfileEditableFields = Partial<Pick<CaregiverProfile, 'first_name' | 'last_name' | 'phone' | 'caregiver_credentials' | 'caregiver_vehicle'>>;
 
 type ProfileContextValue = {
   profile: CaregiverProfile | null;
@@ -42,7 +42,7 @@ type ProfileContextValue = {
   refresh: () => Promise<void>;
   /** PATCH /profiles?id=eq.<uid> { caregiver_active } — spec §2 "Toggle on duty". */
   setOnDuty: (active: boolean) => Promise<{ error?: string }>;
-  /** PATCH /profiles?id=eq.<uid> { first_name, last_name, caregiver_credentials, caregiver_vehicle } — the Edit Profile screen. */
+  /** PATCH /profiles?id=eq.<uid> { first_name, last_name, phone, caregiver_credentials, caregiver_vehicle } — the Edit Profile screen. */
   updateProfile: (fields: ProfileEditableFields) => Promise<{ error?: string }>;
 };
 
