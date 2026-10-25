@@ -286,7 +286,11 @@ npx expo start
 ```
 
 Requires the same `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY`
-as the patient app — caregivers are rows in the same `public.profiles` table
+as the patient app — the shared backend in Azure UAE North. Both live in two
+places that must stay in step: `eas.json` `env` (all three EAS build
+profiles) and `.env.example` (copy to `.env` for local development; dev
+builds load their JavaScript from your machine, so `.env` is what they use).
+A dev build logs `[smartcare] database/sign-in: <url>` at start-up — caregivers are rows in the same `public.profiles` table
 (`role = 'caregiver'`), not a separate backend or auth system.
 
 To sign in as a caregiver for testing, an admin needs to have created an

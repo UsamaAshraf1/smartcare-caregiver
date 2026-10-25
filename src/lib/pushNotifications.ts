@@ -1,7 +1,8 @@
 /**
- * Push token capture — feeds `public.device_push_tokens`, which the
- * notify-worker (infra/aws/environments/dev/sandbox-app/notify-worker/)
- * reads to actually send pushes via Expo's Push API.
+ * Push token capture — feeds `public.device_push_tokens`, which the shared
+ * backend's notification worker (Azure UAE North, same server as the
+ * patient app) reads to actually send pushes via Expo's Push API. Push
+ * delivery on Azure hasn't been verified end to end yet.
  *
  * Expo Go (SDK 53+) has no remote push support at all, so token
  * registration only succeeds on an EAS build (dev client or release —
