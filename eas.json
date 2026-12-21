@@ -8,7 +8,7 @@
       "developmentClient": true,
       "distribution": "internal",
       "env": {
-        "EXPO_PUBLIC_SUPABASE_URL": "https://kong.100-48-191-112.sslip.io",
+        "EXPO_PUBLIC_SUPABASE_URL": "https://supabase.172-164-241-51.sslip.io",
         "EXPO_PUBLIC_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzY3MjI1NjAwLCJleHAiOjIwODI3NTg0MDB9.PjH0ruHqzXz1n7wF8OyJ9vpWBABfh9IxIs_uJ6NgdGs"
       },
       "android": {
@@ -18,7 +18,7 @@
     "preview": {
       "distribution": "internal",
       "env": {
-        "EXPO_PUBLIC_SUPABASE_URL": "https://kong.100-48-191-112.sslip.io",
+        "EXPO_PUBLIC_SUPABASE_URL": "https://supabase.172-164-241-51.sslip.io",
         "EXPO_PUBLIC_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzY3MjI1NjAwLCJleHAiOjIwODI3NTg0MDB9.PjH0ruHqzXz1n7wF8OyJ9vpWBABfh9IxIs_uJ6NgdGs"
       },
       "android": {
@@ -28,7 +28,7 @@
     "production": {
       "autoIncrement": true,
       "env": {
-        "EXPO_PUBLIC_SUPABASE_URL": "https://kong.100-48-191-112.sslip.io",
+        "EXPO_PUBLIC_SUPABASE_URL": "https://supabase.172-164-241-51.sslip.io",
         "EXPO_PUBLIC_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzY3MjI1NjAwLCJleHAiOjIwODI3NTg0MDB9.PjH0ruHqzXz1n7wF8OyJ9vpWBABfh9IxIs_uJ6NgdGs"
       },
       "android": {
