@@ -24,8 +24,15 @@ a complete MVP without touching the backend:
 - **Full visit status lifecycle** — `update_home_care_visit_status` RPC
   drives matched → en_route → in_progress → completed; `cancel_home_care_visit`
   for caregiver-initiated cancels.
-- **Real-time GPS broadcast (foreground)** — Supabase Realtime Broadcast on
-  `visit:<visitId>`, started automatically while a visit is `en_route`.
+- **Live GPS sharing (foreground)** — while a visit is `en_route` the app sends
+  its position with `report_visit_location()` (backend migration 061), on each
+  new reading and on a timer; the patient app reads it with
+  `get_visit_location()`. Only the latest position is kept and it is deleted
+  when the visit is no longer en route. The timing (default every 8 s / 25 m)
+  comes from `home_care_tracking_settings`, set in the admin console. Supabase
+  Realtime is not used: it can't finish its set-up on Azure's managed
+  PostgreSQL. Sharing stops while the app is not on screen (background sharing
+  deferred).
 - **Visit address/notes, dependent details** — visit fields directly on
   `home_care_visits`, plus `family_members` lookup when a visit is booked
   for a dependent rather than the account holder.
@@ -168,8 +175,8 @@ From the caregiver test run against Azure (defects D-016 to D-023):
   before changing the status; if it's refused the visit stays matched (the
   patient is not told "on the way") and the app offers Open settings.
 - **Honest sharing banner** — "Sharing your location with the patient" only
-  shows while the live channel is actually connected; otherwise it says the
-  location isn't reaching the patient (e.g. while Realtime is down).
+  shows once the server has accepted a position; when a send fails it says the
+  location isn't reaching the patient, and recovers on the next send.
 - **Vitals checks** — readings outside plausible limits, decimals in
   whole-number fields, letters, and systolic not above diastolic are refused
   with a clear message. Limits live in `VITAL_LIMITS` (`src/state/vitals.tsx`).

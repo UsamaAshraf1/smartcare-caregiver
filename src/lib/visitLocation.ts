@@ -1,85 +1,69 @@
 /**
- * Live caregiver location for one home-care visit, over Supabase Realtime
- * Broadcast (ephemeral — no Postgres table, nothing persisted). Foreground
- * only, per the product decision for v1: the caregiver only broadcasts
- * while the app is open and the visit is en route.
+ * Live caregiver location for one home-care visit, through two backend
+ * functions (infra migration 061) instead of Supabase Realtime, which cannot
+ * finish its set-up on Azure's managed PostgreSQL:
  *
- * `private: true` makes Realtime authorize every subscribe/send against the
- * `realtime.messages` RLS policies in 029_homecare_gaps.sql — only the
- * visit's own patient or assigned caregiver ever gets in, instead of anyone
- * with the anon key and the visit's UUID (the previous, public-channel gap
- * flagged in GO_LIVE_CHECKLIST.md).
+ *   report_visit_location()  — this app, every few seconds while en route
+ *   get_visit_location()     — the patient app, every few seconds while tracking
  *
- * Every call into the underlying realtime-js channel is wrapped in
- * try/catch: it's a native/socket object, and calling into a channel
- * that's mid-teardown (which is exactly what happens the instant a
- * caregiver taps "I've arrived" while a GPS ping is in flight) can throw
- * synchronously. Uncaught, that throw happens inside a React effect with
- * no error boundary around it — which is what turns a harmless "channel
- * already closing" race into a full app crash instead of a no-op.
+ * The server keeps only the latest position per visit and deletes it once the
+ * visit is no longer en route. Foreground only: sharing stops while the app is
+ * not on screen (background tracking is deferred).
+ *
+ * The timing comes from home_care_tracking_settings, which a platform admin
+ * changes in the admin console; DEFAULT_TRACKING is used if it can't be read.
  */
 import { supabase } from './supabase';
 
-export type LocationPing = { lat: number; lng: number; ts: number };
+export type LocationPing = { lat: number; lng: number; ts: number; accuracy?: number | null };
 
-function channelName(visitId: string) {
-  return `visit:${visitId}`;
-}
+export type TrackingSettings = {
+  /** How often the caregiver app sends its position, also while standing still. */
+  caregiver_send_seconds: number;
+  /** How far the caregiver must move before the phone reports a new position. */
+  caregiver_send_metres: number;
+  /** How often the patient app asks for the position (used by the patient app). */
+  patient_poll_seconds: number;
+};
 
-/** Patient side — listens for pings. Returns an unsubscribe function. */
-export function subscribeVisitLocation(visitId: string, onPing: (ping: LocationPing) => void): () => void {
-  const channel = supabase.channel(channelName(visitId), { config: { private: true } });
-  channel.on('broadcast', { event: 'location' }, (message: { payload: LocationPing }) => {
-    onPing(message.payload);
-  });
-  channel.subscribe();
-  return () => {
-    try {
-      supabase.removeChannel(channel);
-    } catch (e) {
-      console.warn('[visitLocation] failed to remove channel on unsubscribe:', e);
-    }
-  };
+export const DEFAULT_TRACKING: TrackingSettings = { caregiver_send_seconds: 8, caregiver_send_metres: 25, patient_poll_seconds: 5 };
+
+export async function fetchTrackingSettings(): Promise<TrackingSettings> {
+  try {
+    const { data, error } = await supabase
+      .from('home_care_tracking_settings')
+      .select('caregiver_send_seconds, caregiver_send_metres, patient_poll_seconds')
+      .maybeSingle();
+    if (error || !data) return DEFAULT_TRACKING;
+    return { ...DEFAULT_TRACKING, ...(data as TrackingSettings) };
+  } catch {
+    return DEFAULT_TRACKING;
+  }
 }
 
 /**
- * Caregiver side — one channel kept open for the length of the visit; call
- * `send` on each GPS update. `onConnected` reports whether pings can actually
- * reach the patient (true once the channel is subscribed, false on an error,
- * timeout or close), so the screen only says "sharing" when that's true —
- * GPS running on the phone is not the same as the patient receiving it.
+ * Sends one position. `accepted: false` with reason "not_en_route" means the
+ * visit moved on (stop sending); "too_soon" means it arrived within 2 s of the
+ * previous one and was skipped, which is harmless. A network or server error
+ * comes back as `error` — the caller shows that the location isn't reaching the
+ * patient, and simply tries again on the next tick.
  */
-export function openVisitLocationBroadcaster(visitId: string, onConnected?: (connected: boolean) => void) {
-  const channel = supabase.channel(channelName(visitId), { config: { private: true } });
-  let ready = false;
+export async function reportVisitLocation(
+  visitId: string,
+  ping: LocationPing,
+): Promise<{ accepted: boolean; reason?: string; error?: string }> {
   try {
-    channel.subscribe((status: string, err?: Error) => {
-      ready = status === 'SUBSCRIBED';
-      if (!ready && err) console.warn('[visitLocation] channel not connected:', status, err.message);
-      onConnected?.(ready);
+    const { data, error } = await supabase.rpc('report_visit_location', {
+      p_visit_id: visitId,
+      p_lat: ping.lat,
+      p_lng: ping.lng,
+      p_accuracy_m: ping.accuracy ?? null,
+      p_recorded_at: new Date(ping.ts).toISOString(),
     });
+    if (error) return { accepted: false, error: error.message };
+    const result = (data ?? {}) as { accepted?: boolean; reason?: string };
+    return { accepted: !!result.accepted, reason: result.reason };
   } catch (e) {
-    console.warn('[visitLocation] failed to subscribe:', e);
-    onConnected?.(false);
+    return { accepted: false, error: e instanceof Error ? e.message : String(e) };
   }
-  return {
-    send(ping: LocationPing) {
-      if (!ready) return;
-      try {
-        channel.send({ type: 'broadcast', event: 'location', payload: ping });
-      } catch (e) {
-        // The channel can be mid-teardown by the time a queued GPS ping
-        // fires (see module note) — drop the ping, don't crash the app.
-        console.warn('[visitLocation] failed to send ping:', e);
-      }
-    },
-    close() {
-      ready = false; // stops any ping already in flight from calling send() on a channel that's going away
-      try {
-        supabase.removeChannel(channel);
-      } catch (e) {
-        console.warn('[visitLocation] failed to close channel:', e);
-      }
-    },
-  };
 }

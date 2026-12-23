@@ -13,9 +13,12 @@
  * whatever's throwing server-side first.
  *
  * While the visit is en_route this screen watches the device's foreground
- * location (no background tracking for v1 — spec §5 flags that as "needs
- * backend work") and broadcasts it over Supabase Realtime for the
- * patient's tracking screen to pick up.
+ * location (no background tracking — deferred) and sends it with
+ * report_visit_location() (infra migration 061), on each new reading and on
+ * a timer, for the patient's tracking screen to read with
+ * get_visit_location(). The timing comes from the admin console
+ * (home_care_tracking_settings). Supabase Realtime is not used: it can't
+ * finish its set-up on Azure's managed PostgreSQL.
  *
  * Patient/dependent identity and medical basics come from
  * `get_home_care_patient_info` (spec §6, 2026-09-16 revision) — one call,
@@ -52,7 +55,7 @@ import { Card, Chip, PrimaryButton, OutlineButton, InlineButton, Screen, ScreenH
 import { Pulse } from '../../components/motion';
 import { Icon } from '../../components/Icon';
 import { updateHomeCareVisitStatus, cancelHomeCareVisit, fetchPatientInfo, fetchHomeCareServices, fetchMyCaregiverQueue, findOtherInProcessVisit, visitDestination, HomeCareService, HomeCareVisit, PatientInfo, PAYMENT_STATUS_LABEL } from '../../state/homecare';
-import { openVisitLocationBroadcaster } from '../../lib/visitLocation';
+import { fetchTrackingSettings, reportVisitLocation, LocationPing } from '../../lib/visitLocation';
 import { loadNotesDraft, saveNotesDraft, clearNotesDraft } from '../../lib/visitNotesDraft';
 import { formatDistanceEta, haversineKm } from '../../lib/eta';
 import { decodePolyline } from '../../lib/polyline';
@@ -129,8 +132,8 @@ export default function VisitDetailScreen({ navigation, route }: ScreenProps<'Vi
   const [service, setService] = useState<HomeCareService | null>(null);
   const [busy, setBusy] = useState(false);
   const [locationOn, setLocationOn] = useState(false);
-  // null while the live channel is connecting; false if it failed (pings are not reaching the patient)
-  const [channelConnected, setChannelConnected] = useState<boolean | null>(null);
+  // null until the first position has been sent; false when the last send failed (not reaching the patient)
+  const [sharing, setSharing] = useState<boolean | null>(null);
   const [locationDenied, setLocationDenied] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState<string | null>(null);
@@ -141,11 +144,13 @@ export default function VisitDetailScreen({ navigation, route }: ScreenProps<'Vi
   const [pastVitals, setPastVitals] = useState<VisitVitals[]>([]);
   const [otherInProcess, setOtherInProcess] = useState<HomeCareVisit | null>(null);
   const typedRef = useRef(false);
-  const broadcasterRef = useRef<ReturnType<typeof openVisitLocationBroadcaster> | null>(null);
   const watchRef = useRef<Location.LocationSubscription | null>(null);
+  const sendTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const lastPingRef = useRef<LocationPing | null>(null);
+  const sendingRef = useRef(false);
 
   /**
-   * Stops the location watcher and closes the broadcast channel. Wrapped in
+   * Stops the location watcher and the send timer. Wrapped in
    * try/catch because both are calls into native/socket objects — the exact
    * crash this once caused: tapping "I've arrived" tears these down from a
    * useEffect with no error boundary anywhere in the app, so a native throw
@@ -159,8 +164,34 @@ export default function VisitDetailScreen({ navigation, route }: ScreenProps<'Vi
       console.warn('[visit-detail] failed to stop location watch:', e);
     }
     watchRef.current = null;
-    broadcasterRef.current?.close(); // already try/catch-wrapped internally, see visitLocation.ts
-    broadcasterRef.current = null;
+    if (sendTimerRef.current) clearInterval(sendTimerRef.current);
+    sendTimerRef.current = null;
+    lastPingRef.current = null;
+  };
+
+  /**
+   * Sends the latest known position. Runs on every new GPS reading AND on a
+   * timer (the console's caregiver_send_seconds), so the patient keeps getting
+   * fresh updates while the caregiver stands still: the phone only reports a
+   * new reading after moving caregiver_send_metres.
+   */
+  const sendLatest = async (visitId: string) => {
+    const ping = lastPingRef.current;
+    if (!ping || sendingRef.current) return;
+    sendingRef.current = true;
+    const res = await reportVisitLocation(visitId, ping);
+    sendingRef.current = false;
+    if (res.error) {
+      setSharing(false);
+      return;
+    }
+    if (res.reason === 'not_en_route') {
+      // The visit moved on (arrived or cancelled elsewhere): stop sending.
+      if (sendTimerRef.current) clearInterval(sendTimerRef.current);
+      sendTimerRef.current = null;
+      return;
+    }
+    setSharing(true); // accepted, or skipped as too soon after the last one
   };
 
   const activeLifecycle = visit.status === 'matched' || visit.status === 'en_route' || visit.status === 'in_progress';
@@ -234,7 +265,7 @@ export default function VisitDetailScreen({ navigation, route }: ScreenProps<'Vi
     if (visit.status !== 'en_route') {
       stopLocationTracking();
       setLocationOn(false);
-      setChannelConnected(null);
+      setSharing(null);
       return;
     }
     let cancelled = false;
@@ -244,15 +275,15 @@ export default function VisitDetailScreen({ navigation, route }: ScreenProps<'Vi
         if (cancelled) return;
         setLocationDenied(status !== 'granted');
         if (status !== 'granted') return;
-        setChannelConnected(null);
-        broadcasterRef.current = openVisitLocationBroadcaster(visit.id, (connected) => {
-          if (!cancelled) setChannelConnected(connected);
-        });
+        setSharing(null);
+        const timing = await fetchTrackingSettings();
+        if (cancelled) return;
         const subscription = await Location.watchPositionAsync(
-          { accuracy: Location.Accuracy.Balanced, timeInterval: 8000, distanceInterval: 25 },
+          { accuracy: Location.Accuracy.Balanced, timeInterval: timing.caregiver_send_seconds * 1000, distanceInterval: timing.caregiver_send_metres },
           (position) => {
-            broadcasterRef.current?.send({ lat: position.coords.latitude, lng: position.coords.longitude, ts: position.timestamp });
+            lastPingRef.current = { lat: position.coords.latitude, lng: position.coords.longitude, ts: position.timestamp, accuracy: position.coords.accuracy };
             setMyPosition({ latitude: position.coords.latitude, longitude: position.coords.longitude });
+            sendLatest(visit.id);
           },
         );
         // The status could have flipped away from en_route while the
@@ -265,6 +296,7 @@ export default function VisitDetailScreen({ navigation, route }: ScreenProps<'Vi
           return;
         }
         watchRef.current = subscription;
+        sendTimerRef.current = setInterval(() => sendLatest(visit.id), timing.caregiver_send_seconds * 1000);
         setLocationOn(true);
       } catch (e) {
         console.warn('[visit-detail] failed to start location tracking:', e);
@@ -512,15 +544,15 @@ export default function VisitDetailScreen({ navigation, route }: ScreenProps<'Vi
         )}
 
         {visit.status === 'en_route' &&
-          (locationOn && channelConnected ? (
+          (locationOn && sharing ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.successSoft, borderRadius: radius.sm, padding: 12 }}>
               <Pulse size={8} color={colors.success} />
               <Text style={t(12, 700, colors.successDark)}>Sharing your location with the patient</Text>
             </View>
-          ) : locationOn && channelConnected === null ? (
+          ) : locationOn && sharing === null ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.fill, borderRadius: radius.sm, padding: 12 }}>
               <Pulse size={8} color={colors.borderStrong} />
-              <Text style={t(12, 700, colors.textMuted)}>Connecting live location…</Text>
+              <Text style={t(12, 700, colors.textMuted)}>Starting to share your location…</Text>
             </View>
           ) : locationOn ? (
             <Note tone="warning" icon="alertTriangle">
