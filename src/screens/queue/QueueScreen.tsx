@@ -122,13 +122,18 @@ export default function QueueScreen({ navigation }: Props) {
     setLoaded(true);
     setLoadError(null);
     setLastLoadedAt(new Date());
-    // Patient names: one lookup per visit, never repeated on later polls.
+    // Patient names: one lookup per visit; a lookup that fails (patchy
+    // network) is tried again on the next poll instead of leaving the card
+    // without a name (seen once on Azure, 23 Dec).
     queue.visits
       .filter((v) => !askedNames.current.has(v.id))
       .forEach((v) => {
         askedNames.current.add(v.id);
         fetchPatientInfo(v.id).then((info) => {
-          if (!info) return;
+          if (!info) {
+            askedNames.current.delete(v.id);
+            return;
+          }
           const name = info.dependent_first_name
             ? `${info.dependent_first_name} ${info.dependent_last_name ?? ''}`.trim()
             : `${info.first_name ?? ''} ${info.last_name ?? ''}`.trim();
