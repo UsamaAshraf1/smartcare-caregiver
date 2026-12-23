@@ -11,7 +11,7 @@ import { View, Text, ScrollView, TextInput } from 'react-native';
 import { Screen, ScreenHeader, Card, PrimaryButton } from '../../components/ui';
 import { Field } from '../../components/forms';
 import { VitalsEntryCard } from '../../components/VitalsEntryCard';
-import { fetchVisitVitals, recordVisitVitals, VisitVitals } from '../../state/vitals';
+import { fetchVisitVitals, recordVisitVitals, validateVitals, VisitVitals } from '../../state/vitals';
 import { showAlert } from '../../components/AppAlert';
 import { tapHaptic, successHaptic, warningHaptic } from '../../lib/haptics';
 import { colors, t } from '../../theme';
@@ -40,24 +40,22 @@ export default function VitalsScreen({ navigation, route }: ScreenProps<'Vitals'
     load();
   }, [load]);
 
-  const toNumber = (text: string): number | undefined => {
-    const trimmed = text.trim();
-    if (!trimmed) return undefined;
-    const n = Number(trimmed);
-    return Number.isFinite(n) ? n : undefined;
-  };
-
   const onSave = async () => {
-    const fields = {
-      blood_pressure_systolic: toNumber(systolic) ?? null,
-      blood_pressure_diastolic: toNumber(diastolic) ?? null,
-      heart_rate: toNumber(heartRate) ?? null,
-      temperature_c: toNumber(temperature) ?? null,
-      spo2: toNumber(spo2) ?? null,
-      respiratory_rate: toNumber(respiratoryRate) ?? null,
-      notes: notes.trim() || null,
-    };
-    const hasAnyValue = Object.entries(fields).some(([key, value]) => key !== 'notes' && value !== null);
+    const { fields: readings, problems } = validateVitals({
+      blood_pressure_systolic: systolic,
+      blood_pressure_diastolic: diastolic,
+      heart_rate: heartRate,
+      temperature_c: temperature,
+      spo2,
+      respiratory_rate: respiratoryRate,
+    });
+    if (problems.length) {
+      warningHaptic();
+      showAlert('Check the readings', problems.join('\n'));
+      return;
+    }
+    const fields = { ...readings, notes: notes.trim() || null };
+    const hasAnyValue = Object.values(readings).some((value) => value !== null);
     if (!hasAnyValue) {
       warningHaptic();
       showAlert('Nothing to save', 'Enter at least one reading before saving.');
@@ -95,7 +93,7 @@ export default function VitalsScreen({ navigation, route }: ScreenProps<'Vitals'
           </View>
           <View style={{ flexDirection: 'row', gap: 12 }}>
             <Field label="Heart rate (bpm)" value={heartRate} onChangeText={setHeartRate} placeholder="72" keyboardType="numeric" style={{ flex: 1 }} />
-            <Field label="Temp (°C)" value={temperature} onChangeText={setTemperature} placeholder="36.8" keyboardType="numeric" style={{ flex: 1 }} />
+            <Field label="Temp (°C)" value={temperature} onChangeText={setTemperature} placeholder="36.8" keyboardType="decimal-pad" style={{ flex: 1 }} />
           </View>
           <View style={{ flexDirection: 'row', gap: 12 }}>
             <Field label="SpO2 (%)" value={spo2} onChangeText={setSpo2} placeholder="98" keyboardType="numeric" style={{ flex: 1 }} />

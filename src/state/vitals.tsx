@@ -68,3 +68,56 @@ export async function recordVisitVitals(visitId: string, fields: NewVisitVitals)
   if (error) return { error: error.message };
   return { entry: data as VisitVitals };
 }
+
+/**
+ * Plausible-reading limits: wide enough for genuinely abnormal readings (a
+ * patient in trouble is exactly when vitals matter), narrow enough to stop
+ * typos and impossible values (SpO2 150, temperature 80) reaching the record.
+ * They are not "normal" ranges. Clinical team: adjust here; nowhere else.
+ * `integer` mirrors the database column (int) so a decimal is caught here
+ * instead of failing at the server with an unreadable error.
+ */
+export const VITAL_LIMITS = {
+  blood_pressure_systolic: { label: 'Systolic BP', unit: 'mmHg', min: 50, max: 260, integer: true },
+  blood_pressure_diastolic: { label: 'Diastolic BP', unit: 'mmHg', min: 20, max: 160, integer: true },
+  heart_rate: { label: 'Heart rate', unit: 'bpm', min: 20, max: 250, integer: true },
+  temperature_c: { label: 'Temperature', unit: '°C', min: 30, max: 45, integer: false },
+  spo2: { label: 'SpO2', unit: '%', min: 50, max: 100, integer: true },
+  respiratory_rate: { label: 'Respiratory rate', unit: 'breaths/min', min: 4, max: 70, integer: true },
+} as const;
+
+export type VitalKey = keyof typeof VITAL_LIMITS;
+
+/** Checks the typed text of each field. Empty fields are fine (not measured); anything typed must be a valid reading. */
+export function validateVitals(input: Record<VitalKey, string>): { fields: Record<VitalKey, number | null>; problems: string[] } {
+  const fields = {} as Record<VitalKey, number | null>;
+  const problems: string[] = [];
+  (Object.keys(VITAL_LIMITS) as VitalKey[]).forEach((key) => {
+    const lim = VITAL_LIMITS[key];
+    const text = (input[key] ?? '').trim().replace(',', '.');
+    if (!text) {
+      fields[key] = null;
+      return;
+    }
+    const n = Number(text);
+    if (!/^-?\d+(\.\d+)?$/.test(text) || !Number.isFinite(n)) {
+      problems.push(`${lim.label}: "${input[key].trim()}" is not a number.`);
+    } else if (lim.integer && !Number.isInteger(n)) {
+      problems.push(`${lim.label}: use a whole number.`);
+    } else if (n < lim.min || n > lim.max) {
+      problems.push(`${lim.label}: ${n} ${lim.unit} is outside ${lim.min}–${lim.max}. Check the reading.`);
+    } else {
+      fields[key] = n;
+      return;
+    }
+    fields[key] = null;
+  });
+  const sys = fields.blood_pressure_systolic;
+  const dia = fields.blood_pressure_diastolic;
+  if ((sys === null) !== (dia === null) && !problems.some((p) => p.includes('BP'))) {
+    problems.push('Blood pressure: enter both systolic and diastolic.');
+  } else if (sys !== null && dia !== null && sys <= dia) {
+    problems.push(`Blood pressure: systolic (${sys}) must be higher than diastolic (${dia}).`);
+  }
+  return { fields, problems };
+}

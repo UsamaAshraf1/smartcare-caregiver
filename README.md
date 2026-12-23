@@ -160,6 +160,30 @@ but the app wasn't using it yet:
   doesn't copy the email onto `profiles.email`, so it falls back to the
   sign-in email.
 
+## Play Store test fixes (Part B) — 2026-12-23
+
+From the caregiver test run against Azure (defects D-016 to D-023):
+
+- **Location permission first** — "Start heading out" asks for location
+  before changing the status; if it's refused the visit stays matched (the
+  patient is not told "on the way") and the app offers Open settings.
+- **Honest sharing banner** — "Sharing your location with the patient" only
+  shows while the live channel is actually connected; otherwise it says the
+  location isn't reaching the patient (e.g. while Realtime is down).
+- **Vitals checks** — readings outside plausible limits, decimals in
+  whole-number fields, letters, and systolic not above diastolic are refused
+  with a clear message. Limits live in `VITAL_LIMITS` (`src/state/vitals.tsx`).
+- **Cancel reason** — cancelling asks why (preset reasons or "Other") and
+  sends it to the server, which stores it and notifies the patient.
+- **Offline queue** — a failed refresh keeps the last list on screen with
+  "Can't reach the server" and Retry, instead of showing an empty queue.
+- **Queue cards** — the patient's name and a "Today" tag.
+- **Schedule form** — refuses impossible times, end before start, slots that
+  don't fit the window, and availability overlapping another window that day.
+- **Remove an open slot** — trash button on open upcoming slots (never on
+  booked ones). Needs the matching server rule; until it's live the app says
+  the slot wasn't removed.
+
 ## One visit in process at a time — 2026-10-12
 
 A caregiver can have at most one visit **in process** (en route or in

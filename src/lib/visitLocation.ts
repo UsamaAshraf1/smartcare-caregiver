@@ -42,16 +42,25 @@ export function subscribeVisitLocation(visitId: string, onPing: (ping: LocationP
   };
 }
 
-/** Caregiver side — one channel kept open for the length of the visit; call `send` on each GPS update. */
-export function openVisitLocationBroadcaster(visitId: string) {
+/**
+ * Caregiver side — one channel kept open for the length of the visit; call
+ * `send` on each GPS update. `onConnected` reports whether pings can actually
+ * reach the patient (true once the channel is subscribed, false on an error,
+ * timeout or close), so the screen only says "sharing" when that's true —
+ * GPS running on the phone is not the same as the patient receiving it.
+ */
+export function openVisitLocationBroadcaster(visitId: string, onConnected?: (connected: boolean) => void) {
   const channel = supabase.channel(channelName(visitId), { config: { private: true } });
   let ready = false;
   try {
-    channel.subscribe((status: string) => {
+    channel.subscribe((status: string, err?: Error) => {
       ready = status === 'SUBSCRIBED';
+      if (!ready && err) console.warn('[visitLocation] channel not connected:', status, err.message);
+      onConnected?.(ready);
     });
   } catch (e) {
     console.warn('[visitLocation] failed to subscribe:', e);
+    onConnected?.(false);
   }
   return {
     send(ping: LocationPing) {

@@ -139,6 +139,22 @@ export async function fetchOpenHomeCareRequests(): Promise<HomeCareVisit[]> {
   return (data ?? []) as HomeCareVisit[];
 }
 
+/**
+ * The queue for the Job queue screen, with failures reported rather than
+ * hidden: `visits` is null when the server couldn't be reached, so the screen
+ * can keep showing the last list it had (and say it's offline) instead of
+ * treating a dropped connection as "no visits" and wiping the caregiver's jobs.
+ */
+export async function loadMyCaregiverQueue(): Promise<{ visits: HomeCareVisit[] | null; error?: string }> {
+  try {
+    const { data, error } = await supabase.rpc('my_caregiver_queue');
+    if (error) return { visits: null, error: error.message };
+    return { visits: (data ?? []) as HomeCareVisit[] };
+  } catch (e) {
+    return { visits: null, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 /** This caregiver's own active queue — spec §3 "My active queue" via my_caregiver_queue() RPC. */
 export async function fetchMyCaregiverQueue(): Promise<HomeCareVisit[]> {
   const { data, error } = await supabase.rpc('my_caregiver_queue');

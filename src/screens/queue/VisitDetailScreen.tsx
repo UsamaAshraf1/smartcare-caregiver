@@ -48,7 +48,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, ScrollView, TextInput, Linking } from 'react-native';
 import * as Location from 'expo-location';
-import { Card, PrimaryButton, OutlineButton, InlineButton, Screen, ScreenHeader, Note, Avatar, Tag } from '../../components/ui';
+import { Card, Chip, PrimaryButton, OutlineButton, InlineButton, Screen, ScreenHeader, Note, Avatar, Tag } from '../../components/ui';
 import { Pulse } from '../../components/motion';
 import { Icon } from '../../components/Icon';
 import { updateHomeCareVisitStatus, cancelHomeCareVisit, fetchPatientInfo, fetchHomeCareServices, fetchMyCaregiverQueue, findOtherInProcessVisit, visitDestination, HomeCareService, HomeCareVisit, PatientInfo, PAYMENT_STATUS_LABEL } from '../../state/homecare';
@@ -117,6 +117,8 @@ function StatusStepper({ status }: { status: HomeCareVisit['status'] }) {
   );
 }
 
+const CANCEL_REASONS = ["Can't make it in time", 'Emergency', 'Patient asked to cancel', "Can't reach the patient", 'Other'];
+
 function initialsOf(first: string | null, last: string | null) {
   return [first?.[0], last?.[0]].filter(Boolean).join('').toUpperCase() || '?';
 }
@@ -127,6 +129,13 @@ export default function VisitDetailScreen({ navigation, route }: ScreenProps<'Vi
   const [service, setService] = useState<HomeCareService | null>(null);
   const [busy, setBusy] = useState(false);
   const [locationOn, setLocationOn] = useState(false);
+  // null while the live channel is connecting; false if it failed (pings are not reaching the patient)
+  const [channelConnected, setChannelConnected] = useState<boolean | null>(null);
+  const [locationDenied, setLocationDenied] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState<string | null>(null);
+  const [cancelOther, setCancelOther] = useState('');
+  const [cancelling, setCancelling] = useState(false);
   const [myPosition, setMyPosition] = useState<{ latitude: number; longitude: number } | null>(null);
   const [draftRestored, setDraftRestored] = useState(false);
   const [pastVitals, setPastVitals] = useState<VisitVitals[]>([]);
@@ -225,14 +234,20 @@ export default function VisitDetailScreen({ navigation, route }: ScreenProps<'Vi
     if (visit.status !== 'en_route') {
       stopLocationTracking();
       setLocationOn(false);
+      setChannelConnected(null);
       return;
     }
     let cancelled = false;
     (async () => {
       try {
         const { status } = await Location.requestForegroundPermissionsAsync();
-        if (status !== 'granted' || cancelled) return;
-        broadcasterRef.current = openVisitLocationBroadcaster(visit.id);
+        if (cancelled) return;
+        setLocationDenied(status !== 'granted');
+        if (status !== 'granted') return;
+        setChannelConnected(null);
+        broadcasterRef.current = openVisitLocationBroadcaster(visit.id, (connected) => {
+          if (!cancelled) setChannelConnected(connected);
+        });
         const subscription = await Location.watchPositionAsync(
           { accuracy: Location.Accuracy.Balanced, timeInterval: 8000, distanceInterval: 25 },
           (position) => {
@@ -303,10 +318,46 @@ export default function VisitDetailScreen({ navigation, route }: ScreenProps<'Vi
 
   const step = NEXT_STATUS[visit.status];
 
+  /**
+   * Location permission is checked BEFORE the visit goes en route: the
+   * status change tells the patient "your caregiver is on the way", so it
+   * must not happen while the phone can't share where the caregiver is.
+   */
+  const ensureLocationPermission = async (): Promise<boolean> => {
+    try {
+      const current = await Location.getForegroundPermissionsAsync();
+      if (current.status === 'granted') return true;
+      if (current.canAskAgain === false) return false;
+      const asked = await Location.requestForegroundPermissionsAsync();
+      return asked.status === 'granted';
+    } catch (e) {
+      console.warn('[visit-detail] location permission check failed:', e);
+      return false;
+    }
+  };
+
+  const openSettings = () => {
+    Linking.openSettings().catch(() => showAlert('Open your phone settings', 'Go to Settings → Apps → SmartCare Caregiver → Location and allow it.'));
+  };
+
   const onAdvance = async () => {
     if (!step) return;
     tapHaptic();
     setBusy(true);
+    if (step.next === 'en_route' && !(await ensureLocationPermission())) {
+      setBusy(false);
+      setLocationDenied(true);
+      warningHaptic();
+      showAlert(
+        'Allow location to head out',
+        "The patient sees you're on the way only while your location is shared. Allow location for SmartCare Caregiver, then tap Start heading out again. The visit hasn't changed.",
+        [
+          { text: 'Not now', style: 'cancel' },
+          { text: 'Open settings', onPress: openSettings },
+        ],
+      );
+      return;
+    }
     if (step.next === 'en_route') {
       // Fresh check at the moment of starting — the screen's own copy may be
       // stale (another visit started on a second device, say).
@@ -339,24 +390,29 @@ export default function VisitDetailScreen({ navigation, route }: ScreenProps<'Vi
 
   const onCancel = () => {
     tapHaptic();
-    showAlert('Cancel this visit?', 'The patient will be notified.', [
-      { text: 'Keep visit', style: 'cancel' },
-      {
-        text: 'Cancel visit',
-        style: 'destructive',
-        onPress: async () => {
-          const { error } = await cancelHomeCareVisit(visit.id);
-          if (error) {
-            warningHaptic();
-            showAlert('Could not cancel', error);
-          } else {
-            successHaptic();
-            clearNotesDraft(visit.id);
-            navigation.goBack();
-          }
-        },
-      },
-    ]);
+    setCancelOpen(true);
+  };
+
+  /** The reason goes to the server (cancel_home_care_visit's p_reason) and is shown to the patient's side. */
+  const finalReason = cancelReason === 'Other' ? cancelOther.trim() : cancelReason;
+  const onConfirmCancel = async () => {
+    if (!finalReason) {
+      warningHaptic();
+      showAlert('Choose a reason', cancelReason === 'Other' ? 'Write a short reason for the patient.' : 'Pick why you are cancelling.');
+      return;
+    }
+    tapHaptic();
+    setCancelling(true);
+    const { error } = await cancelHomeCareVisit(visit.id, finalReason);
+    setCancelling(false);
+    if (error) {
+      warningHaptic();
+      showAlert('Could not cancel', error);
+      return;
+    }
+    successHaptic();
+    clearNotesDraft(visit.id);
+    navigation.goBack();
   };
 
   const onCall = () => {
@@ -455,12 +511,32 @@ export default function VisitDetailScreen({ navigation, route }: ScreenProps<'Vi
           </Card>
         )}
 
-        {visit.status === 'en_route' && (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.successSoft, borderRadius: radius.sm, padding: 12 }}>
-            <Pulse size={8} color={locationOn ? colors.success : colors.borderStrong} />
-            <Text style={t(12, 700, colors.successDark)}>{locationOn ? 'Sharing your location with the patient' : 'Waiting for location permission'}</Text>
-          </View>
-        )}
+        {visit.status === 'en_route' &&
+          (locationOn && channelConnected ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.successSoft, borderRadius: radius.sm, padding: 12 }}>
+              <Pulse size={8} color={colors.success} />
+              <Text style={t(12, 700, colors.successDark)}>Sharing your location with the patient</Text>
+            </View>
+          ) : locationOn && channelConnected === null ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.fill, borderRadius: radius.sm, padding: 12 }}>
+              <Pulse size={8} color={colors.borderStrong} />
+              <Text style={t(12, 700, colors.textMuted)}>Connecting live location…</Text>
+            </View>
+          ) : locationOn ? (
+            <Note tone="warning" icon="alertTriangle">
+              Your location isn't reaching the patient right now (connection problem). Your visit status still updates, so keep going.
+            </Note>
+          ) : locationDenied ? (
+            <View style={{ gap: 8, backgroundColor: colors.warningSoft, borderRadius: radius.sm, padding: 12 }}>
+              <Text style={t(12, 700, colors.warningDark)}>Location is off, so the patient can't see you on the map.</Text>
+              <InlineButton label="Open settings" onPress={openSettings} variant="outline" height={36} fontSize={12} />
+            </View>
+          ) : (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.fill, borderRadius: radius.sm, padding: 12 }}>
+              <Pulse size={8} color={colors.borderStrong} />
+              <Text style={t(12, 700, colors.textMuted)}>Starting location…</Text>
+            </View>
+          ))}
 
         {(visit.status === 'matched' || visit.status === 'en_route') && (
           <Card style={{ gap: 10 }}>
@@ -559,9 +635,34 @@ export default function VisitDetailScreen({ navigation, route }: ScreenProps<'Vi
         ) : (
           !!step && <PrimaryButton label={step.label} onPress={onAdvance} loading={busy} height={52} fontSize={15} />
         )}
-        {(visit.status === 'matched' || visit.status === 'en_route') && (
-          <OutlineButton label="Cancel visit" onPress={onCancel} height={46} fontSize={13} color={colors.dangerDark} borderColor={colors.dangerBorder} />
-        )}
+        {(visit.status === 'matched' || visit.status === 'en_route') &&
+          (cancelOpen ? (
+            <Card style={{ gap: 10 }}>
+              <Text style={t(13.5, 800)}>Why are you cancelling?</Text>
+              <Text style={t(12, 400, colors.textMuted)}>The patient is notified and sees this reason.</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                {CANCEL_REASONS.map((r) => (
+                  <Chip key={r} label={r} active={cancelReason === r} onPress={() => setCancelReason(r)} height={34} />
+                ))}
+              </View>
+              {cancelReason === 'Other' && (
+                <TextInput
+                  value={cancelOther}
+                  onChangeText={setCancelOther}
+                  placeholder="Short reason for the patient"
+                  placeholderTextColor={colors.textFaint}
+                  maxLength={200}
+                  style={[t(13, 500, colors.textBody), { backgroundColor: colors.fill, borderRadius: radius.sm, padding: 10 }]}
+                />
+              )}
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <InlineButton label="Keep visit" onPress={() => setCancelOpen(false)} variant="outline" height={42} fontSize={13} />
+                <InlineButton label={cancelling ? 'Cancelling…' : 'Cancel visit'} onPress={cancelling ? undefined : onConfirmCancel} variant="solid" height={42} fontSize={13} />
+              </View>
+            </Card>
+          ) : (
+            <OutlineButton label="Cancel visit" onPress={onCancel} height={46} fontSize={13} color={colors.dangerDark} borderColor={colors.dangerBorder} />
+          ))}
       </View>
     </Screen>
   );

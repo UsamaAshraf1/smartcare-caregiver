@@ -96,3 +96,20 @@ export async function fetchUpcomingSlots(staffUserId: string): Promise<StaffSlot
   }
   return (data ?? []) as StaffSlot[];
 }
+
+/**
+ * Removes one of the caregiver's own OPEN slots (test plan CG-013). Booked
+ * slots are never touched: the filter on status means a slot a patient took
+ * in the meantime is simply not deleted. The server must also allow it (an
+ * owner-delete rule on home_care_staff_slots); when it doesn't, or the slot
+ * was just booked, nothing is deleted and this says so instead of claiming
+ * success.
+ */
+export async function removeOpenSlot(slotId: string): Promise<{ error?: string }> {
+  const { data, error } = await supabase.from('home_care_staff_slots').delete().eq('id', slotId).eq('status', 'open').select('id');
+  if (error) return { error: error.message };
+  if (!data || data.length === 0) {
+    return { error: "This slot couldn't be removed. It may have just been booked, or removing slots isn't switched on on the server yet." };
+  }
+  return {};
+}

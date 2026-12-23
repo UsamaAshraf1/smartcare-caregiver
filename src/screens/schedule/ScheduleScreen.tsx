@@ -19,6 +19,7 @@ import {
   setScheduleTemplateActive,
   deleteScheduleTemplate,
   generateHomeCareSlots,
+  removeOpenSlot,
   fetchUpcomingSlots,
   ScheduleTemplate,
   StaffSlot,
@@ -29,6 +30,12 @@ import { colors, t } from '../../theme';
 import type { ScreenProps } from '../../navigation/types';
 
 const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/** "HH:MM" (24-hour) to minutes after midnight, or null if it isn't a real time like 25:99. */
+function toMinutes(hhmm: string): number | null {
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hhmm.trim());
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
 
 const SLOT_STATUS_STYLE: Record<StaffSlot['status'], { label: string; bg: string; color: string }> = {
   open: { label: 'Open', bg: colors.successSoft, color: colors.successDark },
@@ -94,14 +101,42 @@ export default function ScheduleScreen({ navigation }: ScreenProps<'Schedule'>) 
   const onAddTemplate = async () => {
     if (!staffUserId) return;
     const minutes = Number(slotMinutes.trim());
-    if (!/^\d{2}:\d{2}$/.test(startTime) || !/^\d{2}:\d{2}$/.test(endTime)) {
+    const start = toMinutes(startTime);
+    const end = toMinutes(endTime);
+    if (start === null || end === null) {
       warningHaptic();
-      showAlert('Check the times', 'Enter start and end time as HH:MM, e.g. 09:00.');
+      showAlert('Check the times', 'Enter start and end time as HH:MM on a 24-hour clock, e.g. 09:00 or 17:30.');
       return;
     }
-    if (!Number.isFinite(minutes) || minutes <= 0) {
+    if (end <= start) {
       warningHaptic();
-      showAlert('Check the slot length', 'Slot length must be a number of minutes, e.g. 60.');
+      showAlert('Check the times', `The end time (${endTime}) must be later than the start time (${startTime}).`);
+      return;
+    }
+    if (!Number.isInteger(minutes) || minutes < 5) {
+      warningHaptic();
+      showAlert('Check the slot length', 'Slot length must be a whole number of minutes, at least 5, e.g. 60.');
+      return;
+    }
+    if (minutes > end - start) {
+      warningHaptic();
+      showAlert('Check the slot length', `A ${minutes}-minute slot doesn't fit between ${startTime} and ${endTime}.`);
+      return;
+    }
+    // Two windows on the same day that overlap would create overlapping
+    // bookable slots (two patients at once), so they're refused here.
+    const clash = templates.find((tp) => {
+      if (tp.day_of_week !== day) return false;
+      const a = toMinutes(tp.start_time.slice(0, 5));
+      const b = toMinutes(tp.end_time.slice(0, 5));
+      return a !== null && b !== null && start < b && a < end;
+    });
+    if (clash) {
+      warningHaptic();
+      showAlert(
+        'Overlaps your availability',
+        `${DAY_LABELS[day]} ${startTime}–${endTime} overlaps ${DAY_LABELS[clash.day_of_week]} ${clash.start_time.slice(0, 5)}–${clash.end_time.slice(0, 5)}${clash.active ? '' : ' (paused)'}. Change the times, or remove the other one first.`,
+      );
       return;
     }
     tapHaptic();
@@ -147,6 +182,27 @@ export default function ScheduleScreen({ navigation }: ScreenProps<'Schedule'>) 
           }
           successHaptic();
           setTemplates((list) => list.filter((it) => it.id !== template.id));
+        },
+      },
+    ]);
+  };
+
+  const onRemoveSlot = (slot: StaffSlot) => {
+    const when = new Date(slot.starts_at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+    showAlert('Remove this slot?', `${when} will no longer be offered to patients.`, [
+      { text: 'Keep it', style: 'cancel' },
+      {
+        text: 'Remove',
+        style: 'destructive',
+        onPress: async () => {
+          const { error } = await removeOpenSlot(slot.id);
+          if (error) {
+            warningHaptic();
+            showAlert('Not removed', error);
+            return;
+          }
+          successHaptic();
+          setSlots((list) => list.filter((it) => it.id !== slot.id));
         },
       },
     ]);
@@ -219,11 +275,16 @@ export default function ScheduleScreen({ navigation }: ScreenProps<'Schedule'>) 
             const style = SLOT_STATUS_STYLE[slot.status] ?? { label: slot.status, bg: colors.fill, color: colors.textMuted };
             return (
               <FadeInUp key={slot.id} delay={Math.min(i, 8) * 30}>
-                <Card style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <Text style={t(13, 700)}>
+                <Card style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                  <Text style={[t(13, 700), { flex: 1 }]}>
                     {new Date(slot.starts_at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}
                   </Text>
                   <Tag label={style.label} bg={style.bg} color={style.color} height={24} fontSize={11} />
+                  {slot.status === 'open' && (
+                    <Pressable onPress={() => onRemoveSlot(slot)} hitSlop={8} accessibilityLabel="Remove this slot">
+                      <Icon name="trash" size={16} color={colors.dangerDark} strokeWidth={2} />
+                    </Pressable>
+                  )}
                 </Card>
               </FadeInUp>
             );
