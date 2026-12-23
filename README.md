@@ -327,3 +327,16 @@ A dev build logs `[smartcare] database/sign-in: <url>` at start-up — caregiver
 To sign in as a caregiver for testing, an admin needs to have created an
 account via `create_staff_member(...)` with `role='caregiver'` and a
 `caregiver_type` set.
+
+## Launch features (23 Dec) — need backend migration 062
+
+| Feature | Where | Backend |
+|---|---|---|
+| Forgot password | Sign-in → "Forgot password?" | GoTrue reset e-mail → website `/reset-password` (needs server e-mail, D-001) |
+| Delete my account | Profile → "Delete my account" | `request_account_deletion` / `cancel_account_deletion`; clinic completes it in the console |
+| App lock | On by default; Profile → "App lock" | Phone fingerprint / face / PIN (`expo-local-authentication`, **new native module: needs a new build**) |
+| Crash reports | Automatic | `report_app_error` (stored in Azure UAE; personal data stripped on phone and server) |
+| Licence | Profile banner + details | `profiles.caregiver_licence_*`; expired = can't go on duty / be booked |
+| My work | Profile → "My work" | Completed visits + time with patients (arrival → complete); no money (salary model) |
+
+Unpaid visits no longer appear in the queue (062); the clinic marks web/test bookings paid in the console.

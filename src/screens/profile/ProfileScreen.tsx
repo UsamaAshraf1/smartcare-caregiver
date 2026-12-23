@@ -3,7 +3,9 @@ import { View, Text, Pressable, Animated, ScrollView } from 'react-native';
 import type { CompositeScreenProps } from '@react-navigation/native';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Screen, ScreenHeader, Card, Avatar, Tag, Toggle, OutlineButton, ListRow } from '../../components/ui';
+import { Screen, ScreenHeader, Card, Avatar, Tag, Toggle, OutlineButton, ListRow, Note } from '../../components/ui';
+import { useAppLock } from '../../components/AppLockGate';
+import { licenceStatus, formatDate } from '../../state/account';
 import { Icon } from '../../components/Icon';
 import { FadeInUp, Pulse, usePressScale } from '../../components/motion';
 import { useProfile, fullName, initials, CAREGIVER_TYPE_LABEL } from '../../state/profile';
@@ -39,6 +41,20 @@ export default function ProfileScreen({ navigation }: Props) {
   const [togglingDuty, setTogglingDuty] = useState(false);
   const [rating, setRating] = useState<CaregiverRating | null>(null);
   const onDuty = !!profile?.caregiver_active;
+  const licence = licenceStatus(profile);
+  const appLock = useAppLock();
+  const [lockBusy, setLockBusy] = useState(false);
+
+  const onToggleLock = async () => {
+    tapHaptic();
+    setLockBusy(true);
+    const { error } = await appLock.setEnabled(!appLock.enabled);
+    setLockBusy(false);
+    if (error) {
+      warningHaptic();
+      showAlert('App lock', error);
+    }
+  };
 
   useEffect(() => {
     fetchMyCaregiverRating().then(setRating);
@@ -97,6 +113,16 @@ export default function ProfileScreen({ navigation }: Props) {
           </Card>
         </FadeInUp>
 
+        <FadeInUp delay={60}>
+          {licence.kind === 'expired' ? (
+            <Note tone="danger" icon="alertTriangle">{`Your licence expired on ${formatDate(licence.since)}. You can't go on duty or take new visits until your clinic updates it.`}</Note>
+          ) : licence.kind === 'expiring' ? (
+            <Note tone="warning" icon="alertTriangle">{`Your licence expires in ${licence.daysLeft} ${licence.daysLeft === 1 ? 'day' : 'days'}. Send the renewal to your clinic in time.`}</Note>
+          ) : licence.kind === 'missing' ? (
+            <Note tone="warning" icon="idCard">No licence on file yet. Ask your clinic to add your licence number and expiry date.</Note>
+          ) : null}
+        </FadeInUp>
+
         <FadeInUp delay={80}>
           <Card style={{ gap: 12 }} onPress={() => navigation.navigate('EditProfile')}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -120,6 +146,14 @@ export default function ProfileScreen({ navigation }: Props) {
                 <Text style={t(12.5, 400, colors.textMuted)}>Vehicle</Text>
                 <Text style={t(12.5, 700)}>{profile?.caregiver_vehicle ?? '—'}</Text>
               </View>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                <Text style={t(12.5, 400, colors.textMuted)}>Licence</Text>
+                <Text style={t(12.5, 700)}>
+                  {profile?.caregiver_licence_number
+                    ? `${profile.caregiver_licence_authority ? `${profile.caregiver_licence_authority} ` : ''}${profile.caregiver_licence_number}${profile.caregiver_licence_expiry ? ` · until ${formatDate(profile.caregiver_licence_expiry)}` : ''}`
+                    : '—'}
+                </Text>
+              </View>
             </View>
           </Card>
         </FadeInUp>
@@ -127,11 +161,31 @@ export default function ProfileScreen({ navigation }: Props) {
         <FadeInUp delay={120}>
           <Card padding={0} style={{ overflow: 'hidden' }}>
             <ListRow icon="calendar" label="My schedule" meta="Availability & slots" onPress={() => navigation.navigate('Schedule')} />
-            <ListRow icon="clock" label="Past visits" meta="Completed & cancelled" divider={false} onPress={() => navigation.navigate('PastVisits')} />
+            <ListRow icon="clock" label="Past visits" meta="Completed & cancelled" onPress={() => navigation.navigate('PastVisits')} />
+            <ListRow icon="chartLine" label="My work" meta="Visits & hours" divider={false} onPress={() => navigation.navigate('WorkSummary')} />
           </Card>
         </FadeInUp>
 
+        {appLock.availability !== 'unsupported' && (
+          <FadeInUp delay={140}>
+            <Card style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+              <View style={{ gap: 2, flex: 1 }}>
+                <Text style={t(14, 800)}>App lock</Text>
+                <Text style={t(12, 400, colors.textMuted)}>
+                  {appLock.availability === 'no_screen_lock'
+                    ? 'Set a screen lock on your phone to protect patient details.'
+                    : 'Fingerprint, face or phone PIN to open the app'}
+                </Text>
+              </View>
+              <Toggle value={appLock.enabled && appLock.availability === 'ready'} onPress={lockBusy ? undefined : onToggleLock} />
+            </Card>
+          </FadeInUp>
+        )}
+
         <OutlineButton label="Sign out" onPress={onSignOut} color={colors.dangerDark} borderColor={colors.dangerBorder} height={50} fontSize={14} />
+        <Pressable onPress={() => navigation.navigate('DeleteAccount')} hitSlop={8} style={{ alignSelf: 'center', paddingVertical: 4 }}>
+          <Text style={t(12.5, 600, colors.textFaint)}>Delete my account</Text>
+        </Pressable>
       </ScrollView>
     </Screen>
   );

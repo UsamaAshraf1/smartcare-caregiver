@@ -21,6 +21,10 @@ export type RootStackParamList = {
   EditProfile: undefined;
   // Profile → self-service weekly availability + slot generation (spec §10)
   Schedule: undefined;
+  // Profile → completed visits and hours (salary model, no money)
+  WorkSummary: undefined;
+  // Profile → request account deletion (Google Play requirement)
+  DeleteAccount: undefined;
 };
 
 export type TabParamList = {

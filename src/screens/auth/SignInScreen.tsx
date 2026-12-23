@@ -11,7 +11,8 @@ import { FadeInUp } from '../../components/motion';
 import { Field } from '../../components/forms';
 import { colors, t } from '../../theme';
 import { useSession } from '../../state/session';
-import { warningHaptic } from '../../lib/haptics';
+import { warningHaptic, successHaptic } from '../../lib/haptics';
+import { sendPasswordReset } from '../../state/account';
 
 /**
  * No navigation call on success on purpose: a successful signInWithEmail
@@ -26,6 +27,29 @@ export default function SignInScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // "Forgot password?" mode: same screen, e-mail only.
+  const [resetMode, setResetMode] = useState(false);
+  const [resetSentTo, setResetSentTo] = useState<string | null>(null);
+
+  const onSendReset = async () => {
+    setBusy(true);
+    setError(null);
+    const { error: resetError } = await sendPasswordReset(email);
+    setBusy(false);
+    if (resetError) {
+      warningHaptic();
+      setError(resetError);
+      return;
+    }
+    successHaptic();
+    setResetSentTo(email.trim().toLowerCase());
+  };
+
+  const toggleReset = (on: boolean) => {
+    setResetMode(on);
+    setResetSentTo(null);
+    setError(null);
+  };
 
   const onSubmit = async () => {
     if (!email.trim() || !password) {
@@ -57,6 +81,26 @@ export default function SignInScreen() {
             </View>
           </View>
 
+          {resetMode ? (
+            <View style={{ gap: 16 }}>
+              <Text style={t(16, 800)}>Reset your password</Text>
+              <Text style={t(13, 400, colors.textMuted)}>We'll email you a link. Open it on this phone, choose a new password, then sign in here.</Text>
+              <Field label="Email" icon="mail" autoCapitalize="none" keyboardType="email-address" value={email} onChangeText={setEmail} placeholder="you@smartcare.ae" />
+              {!!error && (
+                <FadeInUp distance={4}>
+                  <Note tone="danger" icon="alertTriangle">{error}</Note>
+                </FadeInUp>
+              )}
+              {resetSentTo ? (
+                <Note tone="success" icon="check">{`If ${resetSentTo} has a caregiver account, a reset link is on its way. Check your inbox (and spam).`}</Note>
+              ) : (
+                <PrimaryButton label="Send reset link" onPress={onSendReset} loading={busy} />
+              )}
+              <Pressable onPress={() => toggleReset(false)} hitSlop={8} style={{ alignSelf: 'center' }}>
+                <Text style={t(13, 700, colors.primary)}>Back to sign in</Text>
+              </Pressable>
+            </View>
+          ) : (
           <View style={{ gap: 16 }}>
             <Field label="Email" icon="mail" autoCapitalize="none" keyboardType="email-address" value={email} onChangeText={setEmail} placeholder="you@smartcare.ae" />
             <Field
@@ -78,7 +122,11 @@ export default function SignInScreen() {
               </FadeInUp>
             )}
             <PrimaryButton label="Sign in" onPress={onSubmit} loading={busy} />
+            <Pressable onPress={() => toggleReset(true)} hitSlop={8} style={{ alignSelf: 'center' }}>
+              <Text style={t(13, 700, colors.primary)}>Forgot password?</Text>
+            </Pressable>
           </View>
+          )}
 
           <Note tone="neutral" icon="infoCircle">
             No self-signup — caregiver accounts are provisioned by an admin. If you don't have login details yet, contact your coordinator.

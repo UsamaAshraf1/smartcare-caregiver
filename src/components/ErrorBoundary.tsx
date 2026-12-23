@@ -16,6 +16,7 @@
 import React from 'react';
 import { View, Text, Pressable } from 'react-native';
 import { colors, radius, t } from '../theme';
+import { reportError } from '../lib/errorReporting';
 
 type Props = { children: React.ReactNode };
 type State = { error: Error | null };
@@ -29,6 +30,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
     console.error('[ErrorBoundary] caught:', error, info.componentStack);
+    reportError(error, 'screen error');
   }
 
   reset = () => this.setState({ error: null });

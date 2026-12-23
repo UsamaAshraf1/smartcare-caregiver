@@ -48,7 +48,13 @@
           "color": "#4F46E5"
         }
       ],
-      "./src/plugins/withOptionalPortrait"
+      "./src/plugins/withOptionalPortrait",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "SmartCare uses Face ID to unlock the app and protect patient details."
+        }
+      ]
     ],
     "extra": {
       "eas": {

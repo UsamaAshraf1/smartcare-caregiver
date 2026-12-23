@@ -30,6 +30,11 @@ export type CaregiverProfile = {
   /** `phone` is editable on the Edit Profile screen; `email` is read-only here — it's the sign-in identity, set when the admin provisions the account. */
   phone: string | null;
   email: string | null;
+  /** Set by the clinic in the admin console (backend migration 062); read-only here. */
+  caregiver_licence_number?: string | null;
+  caregiver_licence_authority?: 'DHA' | 'DOH' | 'MOHAP' | null;
+  /** 'YYYY-MM-DD'. Expired blocks going on duty; missing only warns. */
+  caregiver_licence_expiry?: string | null;
 };
 
 /** The subset of the profile a caregiver can edit themselves in this app. */
@@ -55,7 +60,10 @@ const ProfileContext = createContext<ProfileContextValue>({
   updateProfile: async () => ({}),
 });
 
-const SELECT_FIELDS = 'user_id, first_name, last_name, role, caregiver_type, caregiver_active, caregiver_credentials, caregiver_vehicle, phone, email';
+const BASE_FIELDS = 'user_id, first_name, last_name, role, caregiver_type, caregiver_active, caregiver_credentials, caregiver_vehicle, phone, email';
+// The licence columns arrive with backend migration 062; until it is
+// applied, the profile still loads without them.
+const SELECT_FIELDS = `${BASE_FIELDS}, caregiver_licence_number, caregiver_licence_authority, caregiver_licence_expiry`;
 
 /**
  * `create_staff_member` (infra migration 029) creates the auth user with an
@@ -88,7 +96,10 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     setError(null);
-    const { data, error: fetchError } = await supabase.from('profiles').select(SELECT_FIELDS).eq('user_id', session.user.id).maybeSingle();
+    let { data, error: fetchError } = await supabase.from('profiles').select(SELECT_FIELDS).eq('user_id', session.user.id).maybeSingle();
+    if (fetchError && /column|42703/i.test(`${fetchError.code} ${fetchError.message}`)) {
+      ({ data, error: fetchError } = await supabase.from('profiles').select(BASE_FIELDS).eq('user_id', session.user.id).maybeSingle());
+    }
     if (fetchError) {
       console.warn('[profile] failed to load:', fetchError.message);
       setError(fetchError.message);
@@ -111,7 +122,10 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
       data: { session },
     } = await supabase.auth.getSession();
     if (!session) return { error: 'Not signed in.' };
-    const { data, error: updateError } = await supabase.from('profiles').update(fields).eq('user_id', session.user.id).select(SELECT_FIELDS).single();
+    let { data, error: updateError } = await supabase.from('profiles').update(fields).eq('user_id', session.user.id).select(SELECT_FIELDS).single();
+    if (updateError && /column|42703/i.test(`${updateError.code} ${updateError.message}`)) {
+      ({ data, error: updateError } = await supabase.from('profiles').update(fields).eq('user_id', session.user.id).select(BASE_FIELDS).single());
+    }
     if (updateError) {
       console.warn('[profile] failed to update:', updateError.message);
       return { error: updateError.message };

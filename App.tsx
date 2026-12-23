@@ -36,8 +36,15 @@ import EditProfileScreen from './src/screens/profile/EditProfileScreen';
 import VitalsScreen from './src/screens/queue/VitalsScreen';
 import ScheduleScreen from './src/screens/schedule/ScheduleScreen';
 import PastVisitsScreen from './src/screens/queue/PastVisitsScreen';
+import WorkSummaryScreen from './src/screens/account/WorkSummaryScreen';
+import DeleteAccountScreen from './src/screens/account/DeleteAccountScreen';
+import DeletionPendingScreen from './src/screens/account/DeletionPendingScreen';
+import { AppLockGate } from './src/components/AppLockGate';
+import { installGlobalErrorReporting, setCurrentScreen } from './src/lib/errorReporting';
+import { fetchPendingDeletion, DeletionRequest } from './src/state/account';
 
 configureForegroundNotifications();
+installGlobalErrorReporting();
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<TabParamList>();
@@ -70,6 +77,19 @@ function RootNavigator() {
   const { profile, loading: profileLoading } = useProfile();
   const waitingForProfile = signedIn && !profile && profileLoading;
   const notCaregiver = signedIn && !!profile && profile.role !== 'caregiver';
+  // A pending account-deletion request replaces the app with its own screen.
+  const [pendingDeletion, setPendingDeletion] = useState<DeletionRequest | null>(null);
+  const isCaregiver = signedIn && profile?.role === 'caregiver';
+  useEffect(() => {
+    if (!isCaregiver) {
+      setPendingDeletion(null);
+      return;
+    }
+    fetchPendingDeletion().then(setPendingDeletion);
+  }, [isCaregiver, profile?.user_id]);
+  if (isCaregiver && pendingDeletion) {
+    return <DeletionPendingScreen requestedAt={pendingDeletion.requested_at} onCancelled={() => setPendingDeletion(null)} />;
+  }
   return (
     <Stack.Navigator screenOptions={{ headerShown: false }}>
       {checking || waitingForProfile ? (
@@ -86,6 +106,8 @@ function RootNavigator() {
           <Stack.Screen name="Vitals" component={VitalsScreen} />
           <Stack.Screen name="Schedule" component={ScheduleScreen} />
           <Stack.Screen name="PastVisits" component={PastVisitsScreen} />
+          <Stack.Screen name="WorkSummary" component={WorkSummaryScreen} />
+          <Stack.Screen name="DeleteAccount" component={DeleteAccountScreen} />
         </Stack.Group>
       )}
     </Stack.Navigator>
@@ -146,10 +168,19 @@ export default function App() {
           <ProfileProvider>
             <NotificationsProvider>
               <StatusBar style="dark" />
-              <NavigationContainer ref={navigationRef} onReady={() => setNavigationReady(true)}>
-                <RootNavigator />
-              </NavigationContainer>
-              <NotificationTapRouter navigationReady={navigationReady} />
+              <AppLockGate>
+                <NavigationContainer
+                  ref={navigationRef}
+                  onReady={() => {
+                    setNavigationReady(true);
+                    setCurrentScreen(navigationRef.getCurrentRoute()?.name);
+                  }}
+                  onStateChange={() => setCurrentScreen(navigationRef.getCurrentRoute()?.name)}
+                >
+                  <RootNavigator />
+                </NavigationContainer>
+                <NotificationTapRouter navigationReady={navigationReady} />
+              </AppLockGate>
               <AppAlertHost />
             </NotificationsProvider>
           </ProfileProvider>
