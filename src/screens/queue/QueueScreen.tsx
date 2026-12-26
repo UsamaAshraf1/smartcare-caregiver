@@ -31,6 +31,7 @@ import { showAlert } from '../../components/AppAlert';
 import { tapHaptic, warningHaptic } from '../../lib/haptics';
 import { colors, t } from '../../theme';
 import type { RootStackParamList, TabParamList } from '../../navigation/types';
+import { dubaiDateTime, dubaiTime, isDubaiToday } from '../../lib/dubaiTime';
 
 type Props = CompositeScreenProps<BottomTabScreenProps<TabParamList, 'Queue'>, NativeStackScreenProps<RootStackParamList>>;
 
@@ -42,7 +43,7 @@ const STATUS_LABEL: Record<string, string> = {
 
 /** Same calendar day on the phone, which is set to Dubai time. */
 function isToday(iso: string): boolean {
-  return new Date(iso).toDateString() === new Date().toDateString();
+  return isDubaiToday(iso);
 }
 
 function VisitCard({
@@ -74,7 +75,7 @@ function VisitCard({
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               {isToday(visit.scheduled_at) && <Tag label="Today" bg={colors.successSoft} color={colors.successDark} height={20} fontSize={10.5} />}
               <Text style={t(12, 400, colors.textMuted)}>
-                {new Date(visit.scheduled_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}
+                {dubaiDateTime(visit.scheduled_at)}
               </Text>
             </View>
           </View>
@@ -209,7 +210,7 @@ export default function QueueScreen({ navigation }: Props) {
           <View style={{ gap: 8 }}>
             <Note tone="danger" icon="alertTriangle">
               {lastLoadedAt
-                ? `Can't reach the server. Showing your visits as of ${lastLoadedAt.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}.`
+                ? `Can't reach the server. Showing your visits as of ${dubaiTime(lastLoadedAt)}.`
                 : "Can't reach the server, so your visits couldn't be loaded."}
             </Note>
             <InlineButton label="Retry" onPress={onRefresh} variant="outline" height={38} fontSize={12.5} />

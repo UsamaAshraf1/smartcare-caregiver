@@ -17,6 +17,7 @@ import { fetchMyPastVisits, fetchHomeCareServices, HomeCareService, HomeCareVisi
 import { tapHaptic } from '../../lib/haptics';
 import { colors, t } from '../../theme';
 import type { ScreenProps } from '../../navigation/types';
+import { dubaiDateTime } from '../../lib/dubaiTime';
 
 function PastVisitCard({ visit, service, delay, onPress }: { visit: HomeCareVisit; service?: HomeCareService; delay: number; onPress: () => void }) {
   const cancelled = visit.status === 'cancelled';
@@ -28,7 +29,7 @@ function PastVisitCard({ visit, service, delay, onPress }: { visit: HomeCareVisi
             {!!service && <Text style={t(11.5, 800, colors.primary)}>{service.name}</Text>}
             <Text style={t(14, 800)}>{visit.address}</Text>
             <Text style={t(12, 400, colors.textMuted)}>
-              {new Date(visit.scheduled_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}
+              {dubaiDateTime(visit.scheduled_at, { year: true })}
             </Text>
           </View>
           <Tag

@@ -11,6 +11,7 @@ import { Card } from './ui';
 import { FadeInUp } from './motion';
 import type { VisitVitals } from '../state/vitals';
 import { colors, t } from '../theme';
+import { dubaiDateTime } from '../lib/dubaiTime';
 
 function VitalRow({ label, value, unit }: { label: string; value: number | null; unit: string }) {
   if (value === null || value === undefined) return null;
@@ -30,7 +31,7 @@ export function VitalsEntryCard({ entry, delay = 0 }: { entry: VisitVitals; dela
     <FadeInUp delay={delay}>
       <Card style={{ gap: 8 }}>
         <Text style={t(11.5, 700, colors.textFaint)}>
-          {new Date(entry.recorded_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}
+          {dubaiDateTime(entry.recorded_at)}
         </Text>
         <View style={{ gap: 4 }}>
           {hasBp && (

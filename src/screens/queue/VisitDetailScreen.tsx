@@ -67,6 +67,7 @@ import { showAlert } from '../../components/AppAlert';
 import { tapHaptic, successHaptic, warningHaptic } from '../../lib/haptics';
 import { colors, radius, t } from '../../theme';
 import type { ScreenProps } from '../../navigation/types';
+import { dubaiDateTime } from '../../lib/dubaiTime';
 
 const NEXT_STATUS: Partial<Record<HomeCareVisit['status'], { next: 'en_route' | 'in_progress' | 'completed'; label: string }>> = {
   matched: { next: 'en_route', label: 'Start heading out' },
@@ -477,7 +478,7 @@ export default function VisitDetailScreen({ navigation, route }: ScreenProps<'Vi
           <Text style={t(15, 800)}>{visit.address}</Text>
           {!!visit.address_note && <Text style={t(12.5, 400, colors.textMuted)}>{visit.address_note}</Text>}
           <Text style={t(12.5, 400, colors.textMuted)}>
-            {new Date(visit.scheduled_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}
+            {dubaiDateTime(visit.scheduled_at)}
           </Text>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <Text style={t(13, 700, colors.primary)}>{`AED ${visit.fee_aed ?? '—'}`}</Text>

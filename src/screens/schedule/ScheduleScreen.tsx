@@ -28,6 +28,7 @@ import { showAlert } from '../../components/AppAlert';
 import { tapHaptic, successHaptic, warningHaptic } from '../../lib/haptics';
 import { colors, t } from '../../theme';
 import type { ScreenProps } from '../../navigation/types';
+import { dubaiDateTime } from '../../lib/dubaiTime';
 
 const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -188,7 +189,7 @@ export default function ScheduleScreen({ navigation }: ScreenProps<'Schedule'>) 
   };
 
   const onRemoveSlot = (slot: StaffSlot) => {
-    const when = new Date(slot.starts_at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+    const when = dubaiDateTime(slot.starts_at, { weekday: true });
     showAlert('Remove this slot?', `${when} will no longer be offered to patients.`, [
       { text: 'Keep it', style: 'cancel' },
       {
@@ -277,7 +278,7 @@ export default function ScheduleScreen({ navigation }: ScreenProps<'Schedule'>) 
               <FadeInUp key={slot.id} delay={Math.min(i, 8) * 30}>
                 <Card style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
                   <Text style={[t(13, 700), { flex: 1 }]}>
-                    {new Date(slot.starts_at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}
+                    {dubaiDateTime(slot.starts_at, { weekday: true })}
                   </Text>
                   <Tag label={style.label} bg={style.bg} color={style.color} height={24} fontSize={11} />
                   {slot.status === 'open' && (
